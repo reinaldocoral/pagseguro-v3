@@ -172,6 +172,7 @@ class PagamentoSearch
         }
 
         $order->setOrderStatus( $data['charges'][0]['status'] ?? null );
+        $order->setInit();
         return $order;
     }
 }

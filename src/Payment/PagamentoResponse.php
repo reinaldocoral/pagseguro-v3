@@ -6,10 +6,17 @@ use ReinaldoCoral\Pagseguro\Domains\HttpResponse;
 
 class PagamentoResponse extends HttpResponse
 {
+    private $pix_element = null;
+    private $boleto_element = null;
+    private $last_charge_element = null;
 
     public function __construct($response)
     {
         parent::__construct($response);
+
+        $this->pix_element = $this->getQRCodes();
+        $this->boleto_element = $this->getChargeBoleto();
+        $this->last_charge_element = $this->getLastCharge();
     }
 
     public function getPayload()
@@ -29,21 +36,17 @@ class PagamentoResponse extends HttpResponse
 
     public function getPagamentoCode()
     {
-        if( $charge = $this->getLastCharge() ){
-            return $charge->id;
+        if( $this->last_charge_element ){
+            return $this->last_charge_element->id;
         }
-
-        if( $qr_codes = $this->getQRCodes() ){
-            return $qr_codes[0]->id ?? null;
-        }        
 
         return null;
     }
 
     public function getOrderPagamentoStatus()
     {
-        if( $charge = $this->getLastCharge() ){
-            return $charge->status;
+        if( $this->last_charge_element ){
+            return $this->last_charge_element->status;
         }       
 
         return null;
@@ -52,23 +55,13 @@ class PagamentoResponse extends HttpResponse
     public function getPagamentoUrl()
     {
         $result = array_filter($this->object()->links ?? [], function($item) {
-            return $item->rel === 'PAY';
+            return $item->rel === 'PAY' && $item->type === 'GET';
         });
         
-        if (!empty($result)) {
-            $firstItem = reset($result);
-            $href = $firstItem->href;
-            return $href;
+        if ( !empty($result)) {
+            return $result[ array_key_first($result) ]->href ?? null;
         }
         return null;
-    }
-
-    private function isBoleto()
-    {
-        if( $charge = $this->getLastCharge() ){
-            return $charge->payment_method->type === 'BOLETO';
-        }
-        return false;
     }
 
     public function getLastCharge()
@@ -79,33 +72,58 @@ class PagamentoResponse extends HttpResponse
         return null;
     }
 
+    private function getChargeBoleto()
+    {
+        if( $charges = $this->object()->charges ?? [] ){
+
+            $result = array_filter($charges ?? [], function($item) {
+                return $item->payment_method->type === 'BOLETO';
+            });
+            
+            if (!empty($result)) {
+                $lastKey = array_key_last($result);
+                return $lastKey !== null ? $result[$lastKey] : null;
+            }
+        }
+        return null;
+    }
+    
+    public function hasBoleto()
+    {
+        if( $this->boleto_element ){
+            return true;
+        }
+        return false;
+    }
+
     public function getBoletoPdfUrl()
     {
-        if( !$this->isBoleto() ){
+        if( !$this->hasBoleto() ){
             return null;
         }
 
-        $charge = $this->getLastCharge();
+        $charge = $this->boleto_element;
         $result = array_filter($charge->links ?? [], function($item) {
             return $item->media === 'application/pdf';
         });
         
-        if (empty($result)) {
-            return null;
+        if ( !empty($result)) {
+            return $result[ array_key_first($result) ]->href ?? null;
         }
 
-        $firstItem = reset($result);
-        $href = $firstItem->href;
-        return $href;
+        return null;
     }
 
     public function getBoletoBarcode()
     {
-        if( !$this->isBoleto() ){
-            return null;
+        if( !$this->hasBoleto() ){
+            return (object) [
+                'barcode' => null,
+                'formatted_barcode' => null,
+            ];
         }
 
-        $charge = $this->getLastCharge();
+        $charge = $this->boleto_element;
         return (object) [
             'barcode' => $charge->payment_method->boleto->barcode ?? null,
             'formatted_barcode' => $charge->payment_method->boleto->formatted_barcode ?? null,
@@ -114,83 +132,91 @@ class PagamentoResponse extends HttpResponse
 
     public function getBoletoExpirationDate()
     {
-        if( !$this->isBoleto() ){
+        if( !$this->hasBoleto() ){
             return null;
         }
 
-        $charge = $this->getLastCharge();
-        return $charge->payment_method->boleto->due_date;
+        return $this->boleto_element->payment_method->boleto->due_date;
     }
 
     public function getBoletoValor()
     {
-        if( !$this->isBoleto() ){
+        if( !$this->hasBoleto() ){
             return null;
         }
 
-        $charge = $this->getLastCharge();
-        return $charge->amount->value;
+        return $this->boleto_element->amount->value;
     }
 
     private function getQRCodes()
     {
-        return $this->object()->qr_codes ?? null;
+        if( $charges = $this->object()->charges ?? [] ){
+
+            $result = array_filter($charges ?? [], function($item) {
+                return $item->payment_method->type === 'PIX';
+            });
+            
+            if (!empty($result)) {
+                $lastKey = array_key_last($result);
+                return $lastKey !== null ? $result[$lastKey] : null;
+            }
+        }
+        return null;
     }
 
     public function getPixExpirationDate()
     {
-        if( ! $qr_codes = $this->getQRCodes() ){
+        if( ! $this->pix_element ){
             return null;
         }
 
-        return $qr_codes[0]->expiration_date ?? null;
+        return $this->pix_element->payment_method->pix->expiration_date ?? null;
     }
 
     public function getPixCopiaCola()
     {
-        if( ! $qr_codes = $this->getQRCodes() ){
+        if( ! $this->pix_element ){
             return null;
         }
 
-        return $qr_codes[0]->text ?? null;
+        return $this->pix_element->qr_code->text ?? null;
     }
 
     public function getPixQrCodePng()
     {
-        if( ! $qr_codes = $this->getQRCodes() ){
+        if( ! $this->pix_element ){
             return null;
         }
 
-        $result = array_filter($qr_codes[0]->links ?? [], function($item) {
+        $result = array_filter($this->pix_element->links ?? [], function($item) {
             return $item->rel === 'QRCODE.PNG';
         });
         
-        if (empty($result)) {
-            return null;
+        if ( !empty($result)) {
+            return $result[ array_key_first($result) ]->href ?? null;
         }
-
-        $firstItem = reset($result);
-        $href = $firstItem->href;
-        return $href;
+            
+        return null;
     }
     
     public function getPixQrCodeBase64()
     {
-        if( ! $qr_codes = $this->getQRCodes() ){
+        if( ! $this->pix_element ){
             return null;
         }
 
-        $result = array_filter($qr_codes[0]->links ?? [], function($item) {
+        $result = array_filter($this->pix_element->links ?? [], function($item) {
             return $item->rel === 'QRCODE.BASE64';
         });
         
-        if (empty($result)) {
-            return null;
+        if ( !empty($result)) {
+            $link_qrcode = $result[ array_key_first($result) ];            
+            if($link_qrcode->href ?? null){
+                return file_get_contents($link_qrcode->href);
+            }
         }
-
-        $firstItem = reset($result);
-        $href = file_get_contents($firstItem->href);
-        return $href;
+            
+        return null;
     }
 }
 

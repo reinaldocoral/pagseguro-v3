@@ -91,6 +91,7 @@ class Notification
             }
 
             $transaction->setOrderStatus( $data['charges'][0]['status'] ?? null );
+            $transaction->setInit();
             return $transaction;
         }
 
