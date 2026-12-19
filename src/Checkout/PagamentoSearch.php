@@ -28,6 +28,10 @@ class PagamentoSearch
     {
         $search_id = $this->payload['search_id'] ?? null;
 
+        if( !$search_id ){
+            return null;
+        }
+
         if( strtoupper( substr($search_id, 0, 5) ) === 'CHEC_' ){
             return $this->searchCheckout($config, $search_id, $headers);
         }
