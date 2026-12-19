@@ -5,7 +5,7 @@ namespace ReinaldoCoral\Pagseguro\Checkout\Objects;
 class Address {
     private string $street;
     private string $number;
-    private string $complement;
+    private ?string $complement = null;
     private string $locality;
     private string $city;
     private string $region;
@@ -33,7 +33,7 @@ class Address {
         return $this->number;
     }
 
-    public function setComplement($value)
+    public function setComplement(?string $value = null)
     {
         $this->complement = $value;
     }
